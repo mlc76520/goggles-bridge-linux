@@ -167,6 +167,10 @@ def main():
     # waits at most one frame interval, like the Windows select-based pacing
     pipeline = Gst.parse_launch(
         f'pipewiresrc fd={fd} target-object={serial} always-copy=true '
+        # unconstrained, pipewiresrc fixates the pixel aspect ratio to 1/2147483647 and
+        # videoconvertscale then stretches the screen to 16:9 instead of adding borders.
+        # (capssetter instead broke the PipeWire link: "target not found")
+        f'! video/x-raw,pixel-aspect-ratio=1/1 '
         f'! videoconvertscale add-borders=true method=bilinear n-threads=4 '
         f'! video/x-raw,format=NV12,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 '
         f'! appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false')
