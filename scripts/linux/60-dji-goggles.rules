@@ -1,6 +1,7 @@
 # Give users libusb access to the DJI goggles PC USB interface (VID 2ca3, PID 0020).
-# uaccess covers a local desktop session; the plugdev group also covers SSH sessions.
-# On distributions without plugdev, create the group or change GROUP to one you belong to.
+# uaccess gives the user of the local desktop session access through an ACL.
+# For SSH sessions, add GROUP="<a group you belong to>" to the line; the group must exist:
+# on systemd 25x a GROUP that does not resolve drops the whole rule (seen on Fedora, which has no plugdev).
 # Install: sudo cp scripts/linux/60-dji-goggles.rules /etc/udev/rules.d/
 #          sudo udevadm control --reload && sudo udevadm trigger
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", ATTR{idProduct}=="0020", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", ATTR{idProduct}=="0020", MODE="0660", TAG+="uaccess"

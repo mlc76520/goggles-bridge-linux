@@ -1,4 +1,4 @@
-"""Stream the Windows or macOS desktop to stock DJI Goggles 2 in Virtual Flight mode."""
+"""Stream the Windows, macOS or Linux desktop to stock DJI Goggles 2 or Integra in Virtual Flight mode."""
 import argparse
 from dataclasses import fields
 from datetime import datetime
@@ -18,8 +18,10 @@ from goggles_bridge.engine import CHOICES, HEIGHT, WIDTH, BridgeEngine, BridgeSe
 from goggles_bridge.usb_transport import DEFAULT_DLL, find_dll
 
 MAC = sys.platform == 'darwin'
+LINUX = sys.platform.startswith('linux')
 MAC_CAPTURE = 'screencapturekit' if MAC and mac_capture.supported() else 'avfoundation'
-FFMPEG_INSTALL = 'brew install ffmpeg' if MAC else 'winget install Gyan.FFmpeg'
+FFMPEG_INSTALL = ('brew install ffmpeg' if MAC else 'sudo dnf install ffmpeg (RPM Fusion), or your distribution\'s full FFmpeg'
+                  if LINUX else 'winget install Gyan.FFmpeg')
 SETUP_HINTS = {
     'dll': 'DJI USB driver not found. Install DJI Assistant 2 (Consumer Drones Series), or pass --dll',
     'ffmpeg': f'FFmpeg not found. Run "{FFMPEG_INSTALL}", or pass --ffmpeg',
@@ -73,8 +75,9 @@ def main():
                         help='Video bitrate (Windows default: 24 at 60 fps, 30 at 75 fps, otherwise 32; macOS: 20 Mbps)')
     parser.add_argument('--aq', dest='adaptive_quant', action='store_true',
                         help='Turn on adaptive quantization (Windows only)')
-    parser.add_argument('--capture', choices=('screencapturekit', 'avfoundation') if MAC else ('gfxcapture', 'ddagrab'),
-                        default=MAC_CAPTURE if MAC else BridgeSettings.capture,
+    parser.add_argument('--capture', choices=(('screencapturekit', 'avfoundation') if MAC else ('pipewire',) if LINUX
+                                              else ('gfxcapture', 'ddagrab')),
+                        default=MAC_CAPTURE if MAC else 'pipewire' if LINUX else BridgeSettings.capture,
                         help='Windows: Graphics Capture with GPU scaling, or Desktop Duplication with CPU scaling '
                              '(default: Desktop Duplication with AMF, otherwise Graphics Capture). '
                              'macOS: ScreenCaptureKit on 12.3 and later, or AVFoundation through FFmpeg')
@@ -99,6 +102,8 @@ def main():
     parser.add_argument('--seconds', type=float, default=0, help='Duration in seconds, including reconnects (0 runs until stopped)')
     parser.add_argument('--no-reconnect', action='store_true', help='Exit on USB or heartbeat loss')
     parser.add_argument('--stop-file', type=Path, help='Stop if this file is created')
+    parser.add_argument('--choose-source', action='store_true',
+                        help='Linux: forget the saved screen or window and show the sharing dialog again')
     parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs)')
     args = parser.parse_args()
     if args.stop_file and args.stop_file.exists():
@@ -121,10 +126,13 @@ def main():
         except RuntimeError as exc:
             parser.error(str(exc))
     dll = find_dll(args.dll)
-    if not MAC and not dll.is_file():
+    if not MAC and not LINUX and not dll.is_file():
         parser.error(SETUP_HINTS['dll'] if dll == DEFAULT_DLL else f'--dll file not found: {dll}')
     if args.capture != 'screencapturekit' and (args.ffmpeg is None or not args.ffmpeg.is_file()):
         parser.error(SETUP_HINTS['ffmpeg'] if args.ffmpeg is None else f'--ffmpeg file not found: {args.ffmpeg}')
+    if LINUX and args.choose_source:
+        from goggles_bridge.linux_capture import TOKEN_FILE
+        TOKEN_FILE.unlink(missing_ok=True)
     stop = threading.Event()
     log_path = args.log or ROOT / 'work' / 'logs' / f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
 

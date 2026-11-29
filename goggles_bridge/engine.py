@@ -27,7 +27,7 @@ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # winget adds this folder to PATH, but terminals opened before the install miss it
 WINGET_LINKS = Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
 CHOICES = dict(fps=(60, 75, 90, 100), bitrate_mbps=(8, 10, 12, 16, 20, 24, 30, 32, 40),
-               capture=('gfxcapture', 'ddagrab', 'avfoundation', 'screencapturekit'), preset=('p1', 'p4'),
+               capture=('gfxcapture', 'ddagrab', 'avfoundation', 'screencapturekit', 'pipewire'), preset=('p1', 'p4'),
                encoder=('nvenc', 'amf'),
                keyframe_seconds=(1, 3), h264_profile=('baseline', 'high'), usb_write_size=USB_WRITE_SIZES)
 # Goggles 2 displayed frames up to 49 KB, but keyframes of about 65 KB froze it or left it
@@ -39,6 +39,8 @@ MAX_VBV_BITS = MAX_FRAME_BYTES * 8
 MAX_AMF_VBV_BITS = 160_000
 AMF_QMIN = 29
 WINDOWS_CAPTURES = ('gfxcapture', 'ddagrab')
+# Linux: the ScreenCast portal and PipeWire, scaled by GStreamer, encoded by NVENC with the Windows settings
+LINUX_CAPTURES = ('pipewire',)
 # Largest tested average frame, 40 Mbps at 100 fps
 MAX_AVERAGE_FRAME_BYTES = 50_000
 # seconds without a picture before the encoder restarts
@@ -83,10 +85,14 @@ class BridgeSettings:
 
     @property
     def windows(self):
-        """Windows captures encode with NVENC or AMF and skip frames over the goggles' size limit."""
-        return self.capture in WINDOWS_CAPTURES
+        """Windows and Linux captures encode with NVENC or AMF and skip frames over the goggles' size limit."""
+        return self.capture in WINDOWS_CAPTURES + LINUX_CAPTURES
 
     def __post_init__(self):
+        if self.capture in LINUX_CAPTURES:
+            if self.encoder not in (None, 'nvenc'):
+                raise ValueError('Linux capture encodes with NVENC only')
+            object.__setattr__(self, 'encoder', 'nvenc')
         if self.encoder is None:
             object.__setattr__(self, 'encoder', default_windows_encoder()
                                if self.capture in (None, *WINDOWS_CAPTURES) else 'nvenc')
@@ -144,6 +150,13 @@ def encoder_command(settings, frames=0):
             '-g', str(period), '-level:v', '4.2' if settings.fps == 60 else '5.1',
             '-flush_packets', '1']
     command = [str(Path(settings.ffmpeg).resolve()), '-hide_banner', '-nostdin', '-loglevel', 'info']
+    if settings.capture == 'pipewire':
+        # the helper owns the portal session and writes scaled NV12 frames to FFmpeg's stdin;
+        # -nostdin only stops FFmpeg reading keys, the pipe input still works
+        wrapper = [sys.executable, str(Path(__file__).with_name('linux_capture.py')), '--fps', str(settings.fps)]
+        command = wrapper + ([] if settings.show_cursor else ['--hide-cursor']) + ['--'] + command
+        command += ['-f', 'rawvideo', '-pix_fmt', 'nv12', '-video_size', f'{WIDTH}x{HEIGHT}',
+                    '-framerate', str(settings.fps), '-i', 'pipe:0']
     if settings.capture == 'avfoundation':
         # Scale Retina captures on the GPU, then pad to the frame the goggles expect
         wide = 'gte(iw/ih,16/9)'
@@ -159,7 +172,9 @@ def encoder_command(settings, frames=0):
                     # VideoToolbox writes no AUDs, which both frame readers need
                     '-bsf:v', 'h264_metadata=aud=insert']
     else:
-        if settings.capture == 'gfxcapture':
+        if settings.capture == 'pipewire':
+            pass
+        elif settings.capture == 'gfxcapture':
             source = (f'gfxcapture=monitor_idx={settings.display_index}:max_framerate={settings.capture_fps}'
                       f':width={WIDTH}:height={HEIGHT}:resize_mode=scale_aspect:scale_mode=bicubic'
                       f':capture_cursor={int(settings.show_cursor)}')
@@ -222,15 +237,23 @@ def encoder_command(settings, frames=0):
 def check_encoder(settings, run=subprocess.run):
     """Encode one captured frame and return a setup problem, or None if the encoder can stream."""
     command = encoder_command(settings, frames=1)
+    # the first Linux run waits for a choice in the desktop's sharing dialog
+    timeout = 180 if settings.capture in LINUX_CAPTURES else 30
     try:
-        result = run(command, capture_output=True, text=True, errors='replace', timeout=30, creationflags=NO_WINDOW)
+        result = run(command, capture_output=True, text=True, errors='replace', timeout=timeout, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
-        return 'No frame was captured within 30 seconds'
+        return f'No frame was captured within {timeout} seconds'
     if result.returncode == 0:
         return None
     details = '\n  '.join(result.stderr.strip().splitlines()[-3:])
     if settings.capture == 'screencapturekit':
         return f'Screen capture test failed.\n  {details}'
+    if settings.capture in LINUX_CAPTURES:
+        if 'linux_capture:' in result.stderr and 'h264_nvenc' not in result.stderr:
+            return f'Screen sharing through the desktop portal failed.\n  {details}'
+        if 'Unknown encoder' in result.stderr or 'Encoder not found' in result.stderr:
+            return 'This FFmpeg build has no NVENC encoder. Install a full FFmpeg (RPM Fusion "ffmpeg" on Fedora)'
+        return f'FFmpeg test encode failed. Check the NVIDIA driver.\n  {details}'
     if settings.capture == 'avfoundation':
         if 'Filter not found' in result.stderr or 'Encoder not found' in result.stderr:
             return 'This FFmpeg build lacks VideoToolbox support. Update it with "brew upgrade ffmpeg"'

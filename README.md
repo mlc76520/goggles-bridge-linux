@@ -144,6 +144,41 @@ FFmpeg 9.0 and earlier capture a frame only when the screen changes. On a still
 desktop, the bridge then reports only a few frames per second. Motion restores
 the full rate.
 
+## Stream from Linux
+
+Tested on Fedora with GNOME 51 (Wayland), PipeWire 1.6, FFmpeg 9.0 and an NVIDIA RTX 4080, with DJI Goggles Integra.
+The capture goes through the desktop's ScreenCast portal, so it works on Wayland and X11 sessions.
+
+1. Install the udev rule, then reconnect the goggles:
+
+   ```bash
+   sudo cp scripts/linux/60-dji-goggles.rules /etc/udev/rules.d/
+   sudo udevadm control --reload && sudo udevadm trigger
+   ```
+
+2. Create a virtual environment that can see the system's GStreamer Python bindings (`python3-gobject`,
+   GStreamer with `pipewiresrc`), and install PyUSB. You also need `pw-dump` (pipewire-utils) and an FFmpeg with `h264_nvenc`.
+
+   ```bash
+   python3 -m venv --system-site-packages .venv
+   .venv/bin/pip install -r requirements.txt
+   ```
+
+3. Open **More > DJI Virtual Flight** on the goggles, then run `.venv/bin/python scripts/stream_desktop.py`.
+   On the first run, choose a screen or a window in the sharing dialog; the choice is remembered.
+   To choose again, pass `--choose-source`.
+
+The picture is scaled to 1920x1080 with borders and paced at the stream rate, repeating the last picture
+on a still screen. Encoding uses NVENC with the Windows settings, including the frame size cap.
+
+To start and stop the stream from the application menu, install the launcher:
+
+```bash
+sed "s|@ROOT@|$PWD|g" scripts/linux/goggles-bridge.desktop > ~/.local/share/applications/goggles-bridge.desktop
+```
+
+Selecting it starts the stream, and selecting it again stops it. Notifications show the status, and the full output goes to `work/logs/launcher.log`.
+
 ## Run tests
 
 Run the tests from the repository root:

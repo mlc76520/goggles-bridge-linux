@@ -33,7 +33,7 @@ class LinkSpeedError(UsbTransportError):
 
 LINUX_UDEV_HINT = ('Install the udev rule: sudo cp scripts/linux/60-dji-goggles.rules /etc/udev/rules.d/ '
                    '&& sudo udevadm control --reload && sudo udevadm trigger. Over SSH, '
-                   'also join the plugdev group')
+                   'add a GROUP you belong to, as the rule file explains')
 
 
 def find_dll(path=None):

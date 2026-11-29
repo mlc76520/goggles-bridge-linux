@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Goggles Bridge
+Comment=Envoyer l'écran dans les DJI Goggles 2 / Integra (relancer pour arrêter)
+Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh
+Icon=@ROOT@/goggles_bridge/app/ui/icon.svg
+Terminal=false
+Categories=Game;Simulation;
+Keywords=DJI;goggles;Integra;FPV;simulateur;
+Actions=choose-source;
+
+[Desktop Action choose-source]
+Name=Choisir un autre écran ou une fenêtre
+Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh --choose-source
