@@ -147,7 +147,10 @@ the full rate.
 ## Stream from Linux
 
 Tested on Fedora with GNOME 51 (Wayland), PipeWire 1.6, FFmpeg 9.0 and an NVIDIA RTX 4080, with DJI Goggles Integra.
-The capture goes through the desktop's ScreenCast portal, so it works on Wayland and X11 sessions.
+On GNOME, the bridge records the primary monitor through Mutter's ScreenCast API, with no dialog.
+GNOME ends screencasts when some fullscreen games exit or restart, and the bridge then reopens the
+capture by itself within about a second while the goggles keep the last picture. To share a single
+window, or on other desktops, `--source portal` uses the desktop's sharing dialog instead.
 
 1. Install the udev rule, then reconnect the goggles:
 
@@ -165,8 +168,12 @@ The capture goes through the desktop's ScreenCast portal, so it works on Wayland
    ```
 
 3. Open **More > DJI Virtual Flight** on the goggles, then run `.venv/bin/python scripts/stream_desktop.py`.
-   On the first run, choose a screen or a window in the sharing dialog; the choice is remembered.
-   To choose again, pass `--choose-source`.
+   With `--source portal`, choose a screen or a window in the sharing dialog on the first run; the choice
+   is remembered. To choose again, pass `--choose-source`. A window share that GNOME ends can bring the
+   dialog back, so for games prefer the default monitor source.
+
+   After the goggles reconnect or restart, open Virtual Flight again: the USB handshake succeeds without
+   it, but the goggles show nothing.
 
 The picture is scaled to 1920x1080 with borders and paced at the stream rate, repeating the last picture
 on a still screen. Encoding uses NVENC with the Windows settings, including the frame size cap.

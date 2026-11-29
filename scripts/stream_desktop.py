@@ -102,8 +102,12 @@ def main():
     parser.add_argument('--seconds', type=float, default=0, help='Duration in seconds, including reconnects (0 runs until stopped)')
     parser.add_argument('--no-reconnect', action='store_true', help='Exit on USB or heartbeat loss')
     parser.add_argument('--stop-file', type=Path, help='Stop if this file is created')
+    parser.add_argument('--source', dest='linux_source', choices=('monitor', 'portal'), default='monitor',
+                        help='Linux: monitor records the primary monitor through GNOME with no dialog, and '
+                             'comes back by itself if a game ends the screencast; portal shows the sharing '
+                             'dialog, to share a window (default: %(default)s)')
     parser.add_argument('--choose-source', action='store_true',
-                        help='Linux: forget the saved screen or window and show the sharing dialog again')
+                        help='Linux: use the sharing dialog and forget the saved choice (implies --source portal)')
     parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs)')
     args = parser.parse_args()
     if args.stop_file and args.stop_file.exists():
@@ -133,6 +137,7 @@ def main():
     if LINUX and args.choose_source:
         from goggles_bridge.linux_capture import TOKEN_FILE
         TOKEN_FILE.unlink(missing_ok=True)
+        args.linux_source = 'portal'
     stop = threading.Event()
     log_path = args.log or ROOT / 'work' / 'logs' / f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
 

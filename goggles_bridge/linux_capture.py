@@ -1,14 +1,16 @@
-"""Capture a Linux Wayland or X11 desktop through the ScreenCast portal and feed FFmpeg.
+"""Capture a Linux desktop as a PipeWire screencast and feed FFmpeg.
 
 Run as a separate process by the engine:
 
-    python linux_capture.py --fps 100 [--hide-cursor] -- ffmpeg ARGS...
+    python linux_capture.py --fps 100 [--hide-cursor] [--source monitor|portal] -- ffmpeg ARGS...
 
-The portal hands out a PipeWire stream of the chosen monitor or window. GStreamer
-scales it with borders to 1920x1080 NV12 and writes raw frames to FFmpeg's stdin;
-FFmpeg's stdout is this process's stdout, so the engine reads its output directly.
-The first run shows the desktop's share dialog; the restore token saved in
-~/.config/goggles-bridge keeps the choice for later runs (delete it to choose again).
+Two sources hand out a PipeWire stream:
+- monitor (default on GNOME): Mutter's own ScreenCast D-Bus API records the primary monitor,
+  with no dialog and nothing to remember, so a lost stream reopens unattended.
+- portal: the xdg-desktop-portal ScreenCast dialog, to share a window or on other desktops.
+  The restore token saved in ~/.config/goggles-bridge keeps the choice (delete it to choose again).
+GStreamer scales the stream with borders to 1920x1080 NV12 and the pacer writes raw frames to
+FFmpeg's stdin; FFmpeg's stdout is this process's stdout, so the engine reads its output directly.
 """
 import argparse
 import json
@@ -41,6 +43,83 @@ def log(message):
 
 class PortalError(RuntimeError):
     pass
+
+
+MUTTER = 'org.gnome.Mutter.ScreenCast'
+MUTTER_PATH = '/org/gnome/Mutter/ScreenCast'
+MUTTER_CURSOR_HIDDEN, MUTTER_CURSOR_EMBEDDED = 0, 1
+
+
+def mutter_available():
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        reply = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+                              'NameHasOwner', GLib.Variant('(s)', (MUTTER,)), None, 0, 2000, None)
+        return reply.unpack()[0]
+    except GLib.Error:
+        return False
+
+
+class MutterScreenCast:
+    """Record the primary monitor through Mutter's ScreenCast API (GNOME), with no dialog.
+
+    Unlike the portal, nothing is remembered between sessions, so reopening after GNOME ends
+    a screencast never waits on a dialog the wearer of the goggles cannot see.
+    """
+
+    def __init__(self, on_closed=None):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.on_closed = on_closed
+        self.session = None
+        self.subscriptions = []
+
+    def call(self, path, iface, method, args=None, signature=None):
+        params = GLib.Variant(signature, args) if signature else None
+        return self.bus.call_sync(MUTTER, path, iface, method, params, None, 0, 5000, None).unpack()
+
+    def start(self, show_cursor):
+        self.stop()
+        (self.session,) = self.call(MUTTER_PATH, MUTTER, 'CreateSession', ({},), '(a{sv})')
+        cursor = MUTTER_CURSOR_EMBEDDED if show_cursor else MUTTER_CURSOR_HIDDEN
+        # an empty connector names the primary monitor
+        (stream,) = self.call(self.session, f'{MUTTER}.Session', 'RecordMonitor',
+                              ('', {'cursor-mode': GLib.Variant('u', cursor)}), '(sa{sv})')
+        loop = GLib.MainLoop()
+        added = {}
+
+        def on_added(_bus, _sender, _path, _iface, _signal, params):
+            added['node'] = params.unpack()[0]
+            loop.quit()
+
+        def on_closed(*_):
+            if self.on_closed:
+                self.on_closed('GNOME closed the screencast session')
+
+        self.subscriptions = [
+            self.bus.signal_subscribe(MUTTER, f'{MUTTER}.Stream', 'PipeWireStreamAdded', stream, None,
+                                      Gio.DBusSignalFlags.NONE, on_added),
+            self.bus.signal_subscribe(MUTTER, f'{MUTTER}.Session', 'Closed', self.session, None,
+                                      Gio.DBusSignalFlags.NONE, on_closed)]
+        self.call(self.session, f'{MUTTER}.Session', 'Start')
+        timeout = GLib.timeout_add(5000, loop.quit)
+        loop.run()
+        if 'node' not in added:
+            self.stop()
+            raise PortalError('Mutter did not create the screencast stream')
+        GLib.source_remove(timeout)
+        log(f'Mutter screencast of the primary monitor: PipeWire node {added["node"]}')
+        return None, added['node']
+
+    def stop(self):
+        for sub in self.subscriptions:
+            self.bus.signal_unsubscribe(sub)
+        self.subscriptions = []
+        if self.session:
+            try:
+                self.call(self.session, f'{MUTTER}.Session', 'Stop')
+            except GLib.Error:
+                pass  # already closed by GNOME
+            self.session = None
 
 
 class ScreenCast:
@@ -140,6 +219,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--fps', type=int, required=True)
     parser.add_argument('--hide-cursor', action='store_true')
+    parser.add_argument('--source', choices=('monitor', 'portal'), default='monitor',
+                        help='monitor: primary monitor through Mutter (GNOME), no dialog; portal: sharing dialog')
     parser.add_argument('ffmpeg', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.ffmpeg[1:] if args.ffmpeg[:1] == ['--'] else args.ffmpeg
@@ -149,32 +230,82 @@ def main():
     Gst.init(None)
     # keep the portal client referenced for the whole capture: GLib holds the shared session bus
     # only weakly, and when it closes the portal ends the screencast within a fraction of a second
-    portal = ScreenCast()
-    try:
+    state = {'pipeline': None, 'sink': None, 'retrying': False}
+    if args.source == 'monitor' and not mutter_available():
+        log('Mutter ScreenCast is not available (not GNOME); using the sharing dialog')
+        args.source = 'portal'
+    portal = (MutterScreenCast(on_closed=lambda reason: GLib.idle_add(lost, reason))
+              if args.source == 'monitor' else ScreenCast())
+
+    def open_capture():
+        """Open a portal session and its pipeline; raise PortalError or GLib.Error on failure."""
         fd, node = portal.start(not args.hide_cursor)
+        serial = node_serial(node)
+        if serial is None:
+            raise PortalError(f'PipeWire node {node} not found with pw-dump (install pipewire-utils)')
+        # PipeWire sends a picture only when the screen changes, up to the monitor's refresh (240 Hz here),
+        # and GStreamer's videorate either breaks the PipeWire format negotiation or drops unevenly.
+        # The pacer writes the newest picture every 1/fps, repeating it on a still screen: a new picture
+        # waits at most one frame interval, like the Windows select-based pacing
+        # Mutter's own API needs no restricted remote: the default PipeWire connection sees the node
+        remote = f'fd={fd} ' if fd is not None else ''
+        pipeline = Gst.parse_launch(
+            f'pipewiresrc {remote}target-object={serial} always-copy=true '
+            # unconstrained, pipewiresrc fixates the pixel aspect ratio to 1/2147483647 and
+            # videoconvertscale then stretches the screen to 16:9 instead of adding borders.
+            # (capssetter instead broke the PipeWire link: "target not found")
+            f'! video/x-raw,pixel-aspect-ratio=1/1 '
+            f'! videoconvertscale add-borders=true method=bilinear n-threads=4 '
+            f'! video/x-raw,format=NV12,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 '
+            f'! appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false')
+        bus = pipeline.get_bus()
+        bus.add_signal_watch()
+        bus.connect('message', on_message)
+        pipeline.set_state(Gst.State.PLAYING)
+        state['pipeline'], state['sink'] = pipeline, pipeline.get_by_name('sink')
+
+    def close_capture():
+        pipeline, state['pipeline'], state['sink'] = state['pipeline'], None, None
+        if pipeline is not None:
+            pipeline.get_bus().remove_signal_watch()
+            pipeline.set_state(Gst.State.NULL)
+
+    def reopen():
+        """Retry until the screencast is back; the pacer repeats the last picture meanwhile."""
+        try:
+            open_capture()
+        except (PortalError, GLib.Error) as exc:
+            log(f'screencast not back yet ({exc}); retrying')
+            return GLib.SOURCE_CONTINUE
+        log('screencast restored')
+        state['retrying'] = False
+        return GLib.SOURCE_REMOVE
+
+    def lost(reason):
+        # GNOME ends the screencast when some fullscreen games exit or restart, even for a whole
+        # monitor. Keep FFmpeg and the goggles' stream alive and open a new session (the restore
+        # token avoids the dialog) instead of ending the capture
+        if state['retrying']:
+            return GLib.SOURCE_REMOVE
+        log(f'{reason}; reopening the screencast')
+        state['retrying'] = True
+        close_capture()
+        GLib.timeout_add(1000, reopen)
+        return GLib.SOURCE_REMOVE
+
+    def on_message(_bus, message):
+        if message.type == Gst.MessageType.ERROR:
+            error, debug = message.parse_error()
+            lost(f'GStreamer: {error.message} ({debug})')
+        elif message.type == Gst.MessageType.EOS:
+            lost('the shared screen or window went away')
+
+    try:
+        open_capture()
     except (PortalError, GLib.Error) as exc:
         log(str(exc))
         return 2
-
-    serial = node_serial(node)
-    if serial is None:
-        log(f'PipeWire node {node} not found with pw-dump (install pipewire-utils); refusing to guess the source')
-        return 2
     ffmpeg = subprocess.Popen(command, stdin=subprocess.PIPE, bufsize=0)
-    # PipeWire sends a picture only when the screen changes, up to the monitor's refresh (240 Hz here),
-    # and GStreamer's videorate either breaks the PipeWire format negotiation or drops unevenly.
-    # The pacer writes the newest picture every 1/fps, repeating it on a still screen: a new picture
-    # waits at most one frame interval, like the Windows select-based pacing
-    pipeline = Gst.parse_launch(
-        f'pipewiresrc fd={fd} target-object={serial} always-copy=true '
-        # unconstrained, pipewiresrc fixates the pixel aspect ratio to 1/2147483647 and
-        # videoconvertscale then stretches the screen to 16:9 instead of adding borders.
-        # (capssetter instead broke the PipeWire link: "target not found")
-        f'! video/x-raw,pixel-aspect-ratio=1/1 '
-        f'! videoconvertscale add-borders=true method=bilinear n-threads=4 '
-        f'! video/x-raw,format=NV12,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 '
-        f'! appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false')
-    sink = pipeline.get_by_name('sink')
     loop = GLib.MainLoop()
     status = {'code': 0}
     running = threading.Event()
@@ -192,12 +323,17 @@ def main():
         deadline = None
         try:
             while running.is_set():
-                # block for the first picture, then poll without waiting
-                sample = sink.try_pull_sample(0 if latest else Gst.SECOND // 10)
+                sink = state['sink']
+                sample = None
+                if sink is not None:
+                    # block for the first picture, then poll without waiting
+                    sample = sink.try_pull_sample(0 if latest else Gst.SECOND // 10)
                 if sample is not None:
                     buffer = sample.get_buffer()
                     latest = buffer.extract_dup(0, buffer.get_size())
                 if latest is None:
+                    if sink is None:
+                        time.sleep(.01)
                     continue
                 now = time.monotonic()
                 if deadline is None:
@@ -214,23 +350,11 @@ def main():
         finally:
             GLib.idle_add(stop, ffmpeg.poll() if ffmpeg.poll() is not None else 0)
 
-    def on_message(_bus, message):
-        if message.type == Gst.MessageType.ERROR:
-            error, debug = message.parse_error()
-            log(f'GStreamer: {error.message} ({debug})')
-            stop(1)
-        elif message.type == Gst.MessageType.EOS:
-            log('the shared screen or window went away')
-            stop(1)
-
     def watch_ffmpeg():
         if ffmpeg.poll() is not None:
             return stop(ffmpeg.returncode)
         return GLib.SOURCE_CONTINUE
 
-    bus = pipeline.get_bus()
-    bus.add_signal_watch()
-    bus.connect('message', on_message)
     try:
         gi.require_version('GLibUnix', '2.0')
         from gi.repository import GLibUnix
@@ -239,8 +363,9 @@ def main():
         signal_add = GLib.unix_signal_add
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal_add(GLib.PRIORITY_HIGH, sig, stop, 0)
+    # testing aid: SIGUSR1 drops the screencast as GNOME does when a fullscreen game exits
+    signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (lost('SIGUSR1 test'), GLib.SOURCE_CONTINUE)[1])
     GLib.timeout_add(50, watch_ffmpeg)
-    pipeline.set_state(Gst.State.PLAYING)
     pacer = threading.Thread(target=pace, daemon=True)
     pacer.start()
     try:
@@ -248,7 +373,9 @@ def main():
     finally:
         running.clear()
         pacer.join(timeout=1)
-        pipeline.set_state(Gst.State.NULL)
+        close_capture()
+        if isinstance(portal, MutterScreenCast):
+            portal.stop()
         if ffmpeg.poll() is None:
             ffmpeg.stdin.close()
             try:

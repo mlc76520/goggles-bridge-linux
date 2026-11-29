@@ -7,8 +7,12 @@ Icon=@ROOT@/goggles_bridge/app/ui/icon.svg
 Terminal=false
 Categories=Game;Simulation;
 Keywords=DJI;goggles;Integra;FPV;simulateur;
-Actions=choose-source;
+Actions=window;choose-source;
+
+[Desktop Action window]
+Name=Partager une fenêtre (choix mémorisé)
+Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh --source portal
 
 [Desktop Action choose-source]
-Name=Choisir un autre écran ou une fenêtre
+Name=Choisir une autre fenêtre ou un autre écran
 Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh --choose-source

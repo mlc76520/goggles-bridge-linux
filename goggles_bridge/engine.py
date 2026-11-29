@@ -82,6 +82,9 @@ class BridgeSettings:
     adaptive_quant: bool = False
     # None detects the installed Windows encoder
     encoder: str | None = None
+    # Linux: 'monitor' records the primary monitor through Mutter (GNOME, no dialog, reopens unattended);
+    # 'portal' uses the sharing dialog, to share a window
+    linux_source: str = 'monitor'
 
     @property
     def windows(self):
@@ -129,6 +132,8 @@ class BridgeSettings:
             object.__setattr__(self, 'capture_fps', 1000 if self.capture == 'gfxcapture' else 240)
         if type(self.capture_fps) is not int or not self.fps <= self.capture_fps <= 1000:
             raise ValueError('Capture ceiling must be between output fps and 1000')
+        if self.linux_source not in ('monitor', 'portal'):
+            raise ValueError(f'Unsupported linux_source: {self.linux_source}')
         if type(self.display_index) is not int or self.display_index < 0:
             raise ValueError('Display index must be a nonnegative integer')
 
@@ -153,7 +158,8 @@ def encoder_command(settings, frames=0):
     if settings.capture == 'pipewire':
         # the helper owns the portal session and writes scaled NV12 frames to FFmpeg's stdin;
         # -nostdin only stops FFmpeg reading keys, the pipe input still works
-        wrapper = [sys.executable, str(Path(__file__).with_name('linux_capture.py')), '--fps', str(settings.fps)]
+        wrapper = [sys.executable, str(Path(__file__).with_name('linux_capture.py')), '--fps', str(settings.fps),
+                   '--source', settings.linux_source]
         command = wrapper + ([] if settings.show_cursor else ['--hide-cursor']) + ['--'] + command
         command += ['-f', 'rawvideo', '-pix_fmt', 'nv12', '-video_size', f'{WIDTH}x{HEIGHT}',
                     '-framerate', str(settings.fps), '-i', 'pipe:0']
