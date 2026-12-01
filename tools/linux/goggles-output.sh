@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Turn an empty GPU output into the goggles' monitor, or back off. Needs root.
-# Usage: sudo goggles-output.sh on|off [CONNECTOR]   (default connector: HDMI-A-1)
+# Usage: sudo goggles-output.sh on|off [CONNECTOR]   (default: $GOGGLES_CONNECTOR, else HDMI-A-1)
 # "on" installs the EDID made by make_edid.py (1920x1080 at 100 Hz) as firmware, points the DRM
 # edid_firmware parameter at it for this connector and forces the connector connected; GNOME then
 # lists a new monitor. "off" restores normal detection. Nothing survives a reboot.
@@ -9,7 +9,7 @@
 # the EDID is then already in /usr/lib/firmware/edid.
 set -eu
 ACTION=${1:-}
-CONN=${2:-HDMI-A-1}
+CONN=${2:-${GOGGLES_CONNECTOR:-HDMI-A-1}}
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 EDID="$ROOT/work/goggles-1080p100.bin"
 FW=edid/goggles-1080p100.bin

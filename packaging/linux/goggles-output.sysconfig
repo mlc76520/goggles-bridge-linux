@@ -1,0 +1,3 @@
+# Empty GPU output that becomes the goggles' monitor (names as in /sys/class/drm/card*-NAME).
+# Pass the same name to the bridge with --connector when it is not HDMI-A-1.
+GOGGLES_CONNECTOR=HDMI-A-1

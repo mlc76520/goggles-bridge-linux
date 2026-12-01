@@ -146,6 +146,25 @@ the full rate.
 
 ## Stream from Linux
 
+### Fedora package
+
+`packaging/linux/build-rpm.sh` builds an RPM from the working tree (needs `rpm-build`, `libdrm-devel`,
+`libglvnd-devel`, `nv-codec-headers` and RPM Fusion's `ffmpeg-devel`). It installs the launcher entries,
+the udev rule, the 1920x1080 at 100 Hz EDID, the direct capture helpers in `/usr/libexec/goggles-bridge`
+(`gb-kms-fd` with `cap_sys_admin`, so local users can read the screen through it) and
+`goggles-output.service`, which is not enabled by default:
+
+```bash
+packaging/linux/build-rpm.sh
+sudo dnf install work/rpm/RPMS/x86_64/goggles-bridge-*.rpm
+sudo systemctl enable --now goggles-output.service   # HDMI-A-1 becomes "DJI Goggles", at every boot
+```
+
+Pick another empty output with `GOGGLES_CONNECTOR` in `/etc/sysconfig/goggles-output` (and `--connector`
+for the bridge). `goggles-bridge` toggles the stream like the launcher, `goggles-bridge-stream` is
+`scripts/stream_desktop.py`. Logs go to `~/.local/state/goggles-bridge/logs`. The steps below are for
+running from a checkout instead.
+
 Tested on Fedora with GNOME 51 (Wayland), PipeWire 1.6, FFmpeg 9.0 and an NVIDIA RTX 4080, with DJI Goggles Integra.
 On GNOME, the bridge records the primary monitor through Mutter's ScreenCast API, with no dialog.
 GNOME ends screencasts when some fullscreen games exit or restart, and the bridge then reopens the
@@ -203,7 +222,7 @@ sudo install -m 644 tools/linux/goggles-output.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable goggles-output.service   # at every boot
 ```
 
-Then set the new monitor to 1920x1080 at 100 Hz in Settings > Displays. The EDID goes in through the kernel's `edid_firmware` parameter, because Secure Boot's lockdown refuses the debugfs override. `--primary` (**Goggles Bridge (jeux)**) makes the goggles' monitor the primary one while streaming, so Proton games open on it, and restores the previous primary monitor afterwards. The mouse pointer isn't in the picture yet: the GPU shows it on a separate cursor plane.
+Then set the new monitor to 1920x1080 at 100 Hz in Settings > Displays. The EDID goes in through the kernel's `edid_firmware` parameter, because Secure Boot's lockdown refuses the debugfs override. `--primary` (**Goggles Bridge (jeux)**) makes the goggles' monitor the primary one while streaming, so Proton games open on it, and restores the previous primary monitor afterwards. The mouse pointer, which the GPU shows on a separate cursor plane, is drawn into the picture.
 
 ### Experimental virtual monitor
 

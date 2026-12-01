@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Start the stream to the goggles, or stop it if it is already running.
-# Status goes to desktop notifications, the full output to work/logs/launcher.log.
+# Status goes to desktop notifications, the full output to launcher.log (work/logs, or
+# ~/.local/state/goggles-bridge/logs when installed).
 # Usage: goggles-bridge-toggle.sh [stream_desktop.py options] (default: --capture kms, the goggles' own output)
 set -u
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+# from a checkout: its .venv and work/logs; installed (read-only): system Python and the state directory
 PY="$ROOT/.venv/bin/python"
+[ -x "$PY" ] || PY=/usr/bin/python3
 RUN="${XDG_RUNTIME_DIR:-/tmp}/goggles-bridge.pid"
-LOG="$ROOT/work/logs/launcher.log"
+if [ -w "$ROOT" ]; then
+    LOG="$ROOT/work/logs/launcher.log"
+else
+    LOG="${XDG_STATE_HOME:-$HOME/.local/state}/goggles-bridge/logs/launcher.log"
+fi
 ICON="$ROOT/goggles_bridge/app/ui/icon.svg"
 NOTIFY_ID="${XDG_RUNTIME_DIR:-/tmp}/goggles-bridge.notify"
 

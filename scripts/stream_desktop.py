@@ -114,7 +114,7 @@ def main():
                              'the primary one while streaming, so games open on it')
     parser.add_argument('--choose-source', action='store_true',
                         help='Linux: use the sharing dialog and forget the saved choice (implies --source portal)')
-    parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs)')
+    parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs, or ~/.local/state/goggles-bridge/logs when installed)')
     args = parser.parse_args()
     if args.stop_file and args.stop_file.exists():
         parser.error('--stop-file already exists; use a new path or remove the old stop marker')
@@ -150,7 +150,10 @@ def main():
         TOKEN_FILE.unlink(missing_ok=True)
         args.linux_source = 'portal'
     stop = threading.Event()
-    log_path = args.log or ROOT / 'work' / 'logs' / f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
+    # work/logs in a checkout; an installed copy is read-only, so logs go to the user's state directory
+    log_dir = ROOT / 'work' / 'logs' if os.access(ROOT, os.W_OK) else \
+        Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'goggles-bridge' / 'logs'
+    log_path = args.log or log_dir / f'{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}.jsonl'
 
     def report(row):
         event = row['event']

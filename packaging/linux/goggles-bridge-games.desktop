@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Goggles Bridge (jeux)
+Comment=Écran des DJI Goggles (HDMI-1) en écran principal pendant le flux : les jeux s'y ouvrent (relancer pour arrêter)
+Exec=goggles-bridge --capture kms --primary
+Icon=goggles-bridge
+Terminal=false
+Categories=Game;Simulation;
+Keywords=DJI;goggles;Integra;FPV;simulateur;jeu;Uncrashed;

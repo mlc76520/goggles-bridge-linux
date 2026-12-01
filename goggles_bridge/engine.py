@@ -42,7 +42,10 @@ WINDOWS_CAPTURES = ('gfxcapture', 'ddagrab')
 # Linux: the ScreenCast portal and PipeWire, scaled by GStreamer, encoded by NVENC with the Windows settings
 LINUX_CAPTURES = ('pipewire', 'kms')
 # Linux direct capture: reads the goggles' KMS output on the GPU and encodes with NVENC (tools/linux)
-KMS_HELPER = Path(__file__).resolve().parents[1] / 'tools' / 'linux' / 'gb-kms-capture' / 'gb-kms-capture'
+# built in the repository (make), or installed by the Linux package
+KMS_HELPER = next((p for p in (Path(__file__).resolve().parents[1] / 'tools' / 'linux' / 'gb-kms-capture' / 'gb-kms-capture',
+                               Path('/usr/libexec/goggles-bridge/gb-kms-capture')) if p.is_file()),
+                  Path(__file__).resolve().parents[1] / 'tools' / 'linux' / 'gb-kms-capture' / 'gb-kms-capture')
 # Largest tested average frame, 40 Mbps at 100 fps
 MAX_AVERAGE_FRAME_BYTES = 50_000
 # seconds without a picture before the encoder restarts
