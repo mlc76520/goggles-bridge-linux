@@ -166,7 +166,7 @@ the udev rule, the 1920x1080 at 100 Hz EDID, the direct capture helpers in `/usr
 
 ```bash
 packaging/linux/build-rpm.sh
-sudo dnf install work/rpm/RPMS/x86_64/goggles-bridge-*.rpm
+sudo dnf install work/rpm/RPMS/x86_64/goggles-bridge-*.rpm   # version 0.3.2+linux1 = upstream 0.3.2 + port revision 1
 sudo systemctl enable --now goggles-output.service   # HDMI-A-1 becomes "DJI Goggles", at every boot
 ```
 

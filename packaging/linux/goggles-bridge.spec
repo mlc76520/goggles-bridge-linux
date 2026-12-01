@@ -1,9 +1,9 @@
 # Fedora package of the Linux port. Build with packaging/linux/build-rpm.sh.
 # Build dependencies come partly from RPM Fusion (ffmpeg-devel with NVENC).
 Name:           goggles-bridge
-Version:        %{?gb_version}%{!?gb_version:0.3.0}
+Version:        %{?gb_version}%{!?gb_version:0.3.2+linux1}
 Release:        1%{?dist}
-Summary:        Use DJI Goggles 2 / Integra as a PC monitor over USB (Virtual Flight)
+Summary:        Use DJI Goggles 2 / Integra as a PC monitor over USB (Virtual Flight), Linux port
 License:        GPL-3.0-only
 URL:            https://github.com/Ammaar-Alam/goggles-bridge
 Source0:        %{name}-%{version}.tar.gz
@@ -18,6 +18,9 @@ Requires:       ffmpeg libnotify util-linux systemd
 Requires:       hicolor-icon-theme
 
 %description
+Linux port (KMS monitor, direct capture, packaging) of Ammaar-Alam's goggles-bridge; the version
+is the upstream version it builds on plus the port's revision.
+
 Streams the desktop to DJI Goggles 2 / Integra in DJI Virtual Flight mode, as H.264 over USB.
 On Linux it can turn an empty GPU output into a real 1920x1080@100 monitor for the goggles
 (forced EDID) and capture it straight from KMS, with NVENC encoding (NVIDIA GPUs).
