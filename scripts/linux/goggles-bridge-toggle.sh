@@ -29,6 +29,8 @@ notify() {
 # the first instance is still starting cannot launch a second stream fighting for the USB device
 exec 9>"$RUN.lock"
 if ! flock -n 9; then
+    # started by goggles-bridge.service at plug-in: leave a stream started by hand alone
+    [ -n "${GOGGLES_BRIDGE_SERVICE:-}" ] && exit 0
     if [ -f "$RUN" ] && kill -0 "$(cat "$RUN")" 2>/dev/null; then
         # SIGINT makes stream_desktop stop the encoder and close the USB session cleanly
         kill -INT "$(cat "$RUN")"
@@ -70,4 +72,6 @@ systemd-inhibit --what=idle:sleep --who="Goggles Bridge" --why="Flux vers les lu
         *"Bridge stopped"*|*"failed"*|*"error:"*|*"Error"*) notify "Erreur : $line" ;;
     esac
 done)
+status=$?  # the bridge's: 0 when stopped, 1 on an error (goggles-bridge.service restarts then)
 rm -f "$RUN"
+exit $status

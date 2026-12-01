@@ -4,4 +4,6 @@
 # on systemd 25x a GROUP that does not resolve drops the whole rule (seen on Fedora, which has no plugdev).
 # Install: sudo cp scripts/linux/60-dji-goggles.rules /etc/udev/rules.d/
 #          sudo udevadm control --reload && sudo udevadm trigger
-SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", ATTR{idProduct}=="0020", MODE="0660", TAG+="uaccess"
+# The systemd tag and the symlink give the plugged goggles the device unit dev-dji\x2dgoggles.device,
+# which starts goggles-bridge.service (user service) when that service is enabled.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="2ca3", ATTR{idProduct}=="0020", MODE="0660", TAG+="uaccess", TAG+="systemd", SYMLINK+="dji-goggles"

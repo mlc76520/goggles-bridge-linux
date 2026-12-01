@@ -1,10 +1,14 @@
-# Expose the DJI goggles' monitor on an empty GPU output at boot, before GNOME starts.
-# Not enabled by the package: sudo systemctl enable --now goggles-output.service
+# Expose the DJI goggles' monitor on an empty GPU output while the goggles are plugged in.
+# Not enabled by the package: sudo systemctl enable goggles-output.service
+# The udev rule gives the plugged goggles the device unit dev-dji\x2dgoggles.device: this unit
+# starts with it (at boot too, before GNOME, when they are already plugged in) and turns the
+# output off again when they are unplugged, so GNOME only lists the monitor while they are there.
 # The output is GOGGLES_CONNECTOR in /etc/sysconfig/goggles-output (default HDMI-A-1).
 [Unit]
 Description=DJI goggles monitor on an empty GPU output
+BindsTo=dev-dji\x2dgoggles.device
+After=dev-dji\x2dgoggles.device systemd-modules-load.service
 Before=display-manager.service
-After=systemd-modules-load.service
 
 [Service]
 Type=oneshot
@@ -14,4 +18,4 @@ ExecStart=/usr/libexec/goggles-bridge/goggles-output on
 ExecStop=/usr/libexec/goggles-bridge/goggles-output off
 
 [Install]
-WantedBy=graphical.target
+WantedBy=dev-dji\x2dgoggles.device

@@ -1,12 +1,15 @@
-# Expose the DJI goggles' monitor on the empty HDMI output at boot, before GNOME starts.
+# Expose the DJI goggles' monitor on the empty HDMI output while the goggles are plugged in
+# (at boot too, before GNOME, when they are already plugged in). Needs the udev rule
+# scripts/linux/60-dji-goggles.rules, which gives them the device unit dev-dji\x2dgoggles.device.
 # Install (from the repository, after one "sudo tools/linux/goggles-output.sh on"):
 #   sudo install -m 755 tools/linux/goggles-output.sh /usr/local/sbin/goggles-output
 #   sudo install -m 644 tools/linux/goggles-output.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl enable goggles-output.service
 [Unit]
 Description=DJI goggles monitor on the empty HDMI output
+BindsTo=dev-dji\x2dgoggles.device
+After=dev-dji\x2dgoggles.device systemd-modules-load.service
 Before=display-manager.service
-After=systemd-modules-load.service
 
 [Service]
 Type=oneshot
@@ -15,4 +18,4 @@ ExecStart=/usr/local/sbin/goggles-output on
 ExecStop=/usr/local/sbin/goggles-output off
 
 [Install]
-WantedBy=graphical.target
+WantedBy=dev-dji\x2dgoggles.device

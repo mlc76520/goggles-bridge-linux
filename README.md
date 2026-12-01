@@ -166,12 +166,14 @@ the udev rule, the 1920x1080 at 100 Hz EDID, the direct capture helpers in `/usr
 
 ```bash
 packaging/linux/build-rpm.sh
-sudo dnf install work/rpm/RPMS/x86_64/goggles-bridge-*.rpm   # version 0.3.2+linux1 = upstream 0.3.2 + port revision 1
-sudo systemctl enable --now goggles-output.service   # HDMI-A-1 becomes "DJI Goggles", at every boot
+sudo dnf install work/rpm/RPMS/x86_64/goggles-bridge-*.rpm   # version 0.3.2+linux2 = upstream 0.3.2 + port revision 2
+sudo systemctl enable goggles-output.service   # HDMI-A-1 becomes "DJI Goggles" while the goggles are plugged in
 ```
 
 Pick another empty output with `GOGGLES_CONNECTOR` in `/etc/sysconfig/goggles-output` (and `--connector`
-for the bridge). `goggles-bridge` toggles the stream like the launcher, `goggles-bridge-stream` is
+for the bridge). To stream as soon as the goggles are plugged in, and stop when they are unplugged, enable the user
+service `systemctl --user enable goggles-bridge.service` (bridge options such as `--capture kms --primary`
+go in `~/.config/goggles-bridge/autostart.env` as `GOGGLES_BRIDGE_ARGS=...`). `goggles-bridge` toggles the stream like the launcher, `goggles-bridge-stream` is
 `scripts/stream_desktop.py`. Logs go to `~/.local/state/goggles-bridge/logs`. The steps below are for
 running from a checkout instead.
 
@@ -229,7 +231,7 @@ sudo setcap cap_sys_admin+ep tools/linux/gb-kms-capture/gb-kms-fd   # only this 
 sudo tools/linux/goggles-output.sh on                              # HDMI-A-1 becomes "DJI Goggles"
 sudo install -m 755 tools/linux/goggles-output.sh /usr/local/sbin/goggles-output
 sudo install -m 644 tools/linux/goggles-output.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable goggles-output.service   # at every boot
+sudo systemctl daemon-reload && sudo systemctl enable goggles-output.service   # while the goggles are plugged in (needs the udev rule)
 ```
 
 Then set the new monitor to 1920x1080 at 100 Hz in Settings > Displays. The EDID goes in through the kernel's `edid_firmware` parameter, because Secure Boot's lockdown refuses the debugfs override. `--primary` (**Goggles Bridge (jeux)**) makes the goggles' monitor the primary one while streaming, so Proton games open on it, and restores the previous primary monitor afterwards. The mouse pointer, which the GPU shows on a separate cursor plane, is drawn into the picture.

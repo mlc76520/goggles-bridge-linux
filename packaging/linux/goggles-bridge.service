@@ -1,0 +1,29 @@
+# Stream to the DJI goggles while they are plugged in (user service, opt-in):
+#   systemctl --user enable goggles-bridge.service
+# The udev rule gives the plugged goggles the device unit dev-dji\x2dgoggles.device; this unit
+# starts with it and stops when they are unplugged. Options for the bridge (for example
+# "--capture kms --primary" for games) go in ~/.config/goggles-bridge/autostart.env:
+#   GOGGLES_BRIDGE_ARGS=--capture kms --primary
+# The launcher entry still stops a running stream; plug the goggles in again to restart it.
+[Unit]
+Description=Stream to the DJI goggles while they are plugged in
+BindsTo=dev-dji\x2dgoggles.device
+After=dev-dji\x2dgoggles.device graphical-session.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Environment=GOGGLES_BRIDGE_SERVICE=1 GOGGLES_BRIDGE_ARGS=
+EnvironmentFile=-%h/.config/goggles-bridge/autostart.env
+EnvironmentFile=-/etc/sysconfig/goggles-output
+# goggles-output.service (system) brings the monitor up at the same plug-in: wait until GNOME lights it
+ExecStartPre=/bin/sh -c 'c=$${GOGGLES_CONNECTOR:-HDMI-A-1}; for i in $$(seq 60); do grep -qx enabled /sys/class/drm/card*-$$c/enabled 2>/dev/null && exit 0; sleep 0.5; done; echo "$$c is not lit"; exit 1'
+ExecStart=/usr/bin/goggles-bridge $GOGGLES_BRIDGE_ARGS
+# the bridge closes the USB session and the encoder cleanly on SIGINT
+KillSignal=SIGINT
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=dev-dji\x2dgoggles.device

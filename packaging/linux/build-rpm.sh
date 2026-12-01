@@ -6,7 +6,7 @@ set -eu
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 # upstream version + Linux port revision: 0.3.2+linux1 is this port built on upstream 0.3.2.
 # Bump LINUX_REV for a new port release on the same upstream version.
-LINUX_REV=1
+LINUX_REV=2
 VERSION=$(sed -n "s/^__version__ = '\(.*\)'/\1/p" "$ROOT/goggles_bridge/__init__.py")+linux$LINUX_REV
 TOP="$ROOT/work/rpm"
 mkdir -p "$TOP/SOURCES"
