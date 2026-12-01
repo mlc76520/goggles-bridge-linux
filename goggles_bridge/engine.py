@@ -132,7 +132,7 @@ class BridgeSettings:
             object.__setattr__(self, 'capture_fps', 1000 if self.capture == 'gfxcapture' else 240)
         if type(self.capture_fps) is not int or not self.fps <= self.capture_fps <= 1000:
             raise ValueError('Capture ceiling must be between output fps and 1000')
-        if self.linux_source not in ('monitor', 'portal'):
+        if self.linux_source not in ('monitor', 'virtual', 'portal'):
             raise ValueError(f'Unsupported linux_source: {self.linux_source}')
         if type(self.display_index) is not int or self.display_index < 0:
             raise ValueError('Display index must be a nonnegative integer')

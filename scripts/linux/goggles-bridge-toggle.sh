@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the stream to the goggles, or stop it if it is already running.
 # Status goes to desktop notifications, the full output to work/logs/launcher.log.
-# Usage: goggles-bridge-toggle.sh [--choose-source]
+# Usage: goggles-bridge-toggle.sh [stream_desktop.py options] (default: --source virtual)
 set -u
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 PY="$ROOT/.venv/bin/python"
@@ -18,12 +18,26 @@ notify() {
         > "$NOTIFY_ID" 2>/dev/null || true
 }
 
-if [ -f "$RUN" ] && kill -0 "$(cat "$RUN")" 2>/dev/null; then
-    # SIGINT makes stream_desktop stop the encoder and close the USB session cleanly
-    kill -INT "$(cat "$RUN")"
-    notify "Arrêt du flux demandé."
+# The lock is held from here until the stream ends (Python inherits fd 9), so a second click while
+# the first instance is still starting cannot launch a second stream fighting for the USB device
+exec 9>"$RUN.lock"
+if ! flock -n 9; then
+    if [ -f "$RUN" ] && kill -0 "$(cat "$RUN")" 2>/dev/null; then
+        # SIGINT makes stream_desktop stop the encoder and close the USB session cleanly
+        kill -INT "$(cat "$RUN")"
+        notify "Arrêt du flux demandé."
+    else
+        notify "Démarrage en cours, relancer dans un instant pour arrêter."
+    fi
     exit 0
 fi
+
+# default to the goggles' own virtual monitor; GNOME Shell may keep running a cached .desktop
+# entry with no arguments, so the default lives here rather than in the shortcut
+case " $* " in
+    *" --source "*|*" --source="*|*" --choose-source "*) ;;
+    *) set -- --source virtual "$@" ;;
+esac
 
 mkdir -p "$(dirname "$LOG")"
 : > "$LOG"
@@ -38,7 +52,7 @@ systemd-inhibit --what=idle:sleep --who="Goggles Bridge" --why="Flux vers les lu
             "Checking screen capture"*) notify "Vérification de la capture… (choix de l'écran au premier lancement)" ;;
             "Power the goggles"*) notify "Allume les lunettes et ouvre More > DJI Virtual Flight." ;;
             "Found "*) notify "${line#Found }" ;;
-            "Streaming "*) notify "Flux en cours. Relancer le raccourci pour arrêter." ;;
+            "Streaming "*) case " $* " in *" virtual "*) notify "Flux en cours sur l'écran virtuel (à droite). Relancer le raccourci pour arrêter." ;; *) notify "Flux en cours. Relancer le raccourci pour arrêter." ;; esac ;;
             "Waiting / reconnecting"*) notify "En attente des lunettes (Virtual Flight ouvert ?)" ;;
             "Skipped "*) notify "Image trop grosse écartée : baisser le débit si ça se répète." ;;
             "Stopped") notify "Flux arrêté." ;;

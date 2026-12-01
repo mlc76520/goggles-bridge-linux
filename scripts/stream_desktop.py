@@ -102,10 +102,11 @@ def main():
     parser.add_argument('--seconds', type=float, default=0, help='Duration in seconds, including reconnects (0 runs until stopped)')
     parser.add_argument('--no-reconnect', action='store_true', help='Exit on USB or heartbeat loss')
     parser.add_argument('--stop-file', type=Path, help='Stop if this file is created')
-    parser.add_argument('--source', dest='linux_source', choices=('monitor', 'portal'), default='monitor',
+    parser.add_argument('--source', dest='linux_source', choices=('monitor', 'virtual', 'portal'), default='monitor',
                         help='Linux: monitor records the primary monitor through GNOME with no dialog, and '
-                             'comes back by itself if a game ends the screencast; portal shows the sharing '
-                             'dialog, to share a window (default: %(default)s)')
+                             'comes back by itself if a game ends the screencast; virtual adds a 1080p '
+                             'virtual monitor at the goggles\' frame rate to GNOME for as long as the stream '
+                             'runs; portal shows the sharing dialog, to share a window (default: %(default)s)')
     parser.add_argument('--choose-source', action='store_true',
                         help='Linux: use the sharing dialog and forget the saved choice (implies --source portal)')
     parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs)')

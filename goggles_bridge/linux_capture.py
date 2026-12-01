@@ -2,11 +2,14 @@
 
 Run as a separate process by the engine:
 
-    python linux_capture.py --fps 100 [--hide-cursor] [--source monitor|portal] -- ffmpeg ARGS...
+    python linux_capture.py --fps 100 [--hide-cursor] [--source monitor|virtual|portal] -- ffmpeg ARGS...
 
-Two sources hand out a PipeWire stream:
+Three sources hand out a PipeWire stream:
 - monitor (default on GNOME): Mutter's own ScreenCast D-Bus API records the primary monitor,
   with no dialog and nothing to remember, so a lost stream reopens unattended.
+- virtual (GNOME): the same API creates a 1920x1080 virtual monitor at the goggles' frame rate.
+  GNOME lists it in Settings > Displays like a plugged-in screen, so windows and fullscreen
+  games go on it while the real monitors stay free. It exists only while the capture runs.
 - portal: the xdg-desktop-portal ScreenCast dialog, to share a window or on other desktops.
   The restore token saved in ~/.config/goggles-bridge keeps the choice (delete it to choose again).
 GStreamer scales the stream with borders to 1920x1080 NV12 and the pacer writes raw frames to
@@ -67,9 +70,10 @@ class MutterScreenCast:
     a screencast never waits on a dialog the wearer of the goggles cannot see.
     """
 
-    def __init__(self, on_closed=None):
+    def __init__(self, on_closed=None, virtual=False):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self.on_closed = on_closed
+        self.virtual = virtual
         self.session = None
         self.subscriptions = []
 
@@ -81,9 +85,13 @@ class MutterScreenCast:
         self.stop()
         (self.session,) = self.call(MUTTER_PATH, MUTTER, 'CreateSession', ({},), '(a{sv})')
         cursor = MUTTER_CURSOR_EMBEDDED if show_cursor else MUTTER_CURSOR_HIDDEN
-        # an empty connector names the primary monitor
-        (stream,) = self.call(self.session, f'{MUTTER}.Session', 'RecordMonitor',
-                              ('', {'cursor-mode': GLib.Variant('u', cursor)}), '(sa{sv})')
+        options = {'cursor-mode': GLib.Variant('u', cursor)}
+        if self.virtual:
+            # the virtual monitor takes the size and refresh rate the PipeWire consumer asks for
+            (stream,) = self.call(self.session, f'{MUTTER}.Session', 'RecordVirtual', (options,), '(a{sv})')
+        else:
+            # an empty connector names the primary monitor
+            (stream,) = self.call(self.session, f'{MUTTER}.Session', 'RecordMonitor', ('', options), '(sa{sv})')
         loop = GLib.MainLoop()
         added = {}
 
@@ -107,7 +115,8 @@ class MutterScreenCast:
             self.stop()
             raise PortalError('Mutter did not create the screencast stream')
         GLib.source_remove(timeout)
-        log(f'Mutter screencast of the primary monitor: PipeWire node {added["node"]}')
+        what = 'virtual monitor' if self.virtual else 'primary monitor'
+        log(f'Mutter screencast of the {what}: PipeWire node {added["node"]}')
         return None, added['node']
 
     def stop(self):
@@ -219,8 +228,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--fps', type=int, required=True)
     parser.add_argument('--hide-cursor', action='store_true')
-    parser.add_argument('--source', choices=('monitor', 'portal'), default='monitor',
-                        help='monitor: primary monitor through Mutter (GNOME), no dialog; portal: sharing dialog')
+    parser.add_argument('--source', choices=('monitor', 'virtual', 'portal'), default='monitor',
+                        help='monitor: primary monitor through Mutter (GNOME), no dialog; virtual: a new '
+                             '1080p virtual monitor at --fps (GNOME); portal: sharing dialog')
     parser.add_argument('ffmpeg', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.ffmpeg[1:] if args.ffmpeg[:1] == ['--'] else args.ffmpeg
@@ -231,11 +241,12 @@ def main():
     # keep the portal client referenced for the whole capture: GLib holds the shared session bus
     # only weakly, and when it closes the portal ends the screencast within a fraction of a second
     state = {'pipeline': None, 'sink': None, 'retrying': False}
-    if args.source == 'monitor' and not mutter_available():
+    if args.source in ('monitor', 'virtual') and not mutter_available():
         log('Mutter ScreenCast is not available (not GNOME); using the sharing dialog')
         args.source = 'portal'
-    portal = (MutterScreenCast(on_closed=lambda reason: GLib.idle_add(lost, reason))
-              if args.source == 'monitor' else ScreenCast())
+    portal = (MutterScreenCast(on_closed=lambda reason: GLib.idle_add(lost, reason),
+                               virtual=args.source == 'virtual')
+              if args.source in ('monitor', 'virtual') else ScreenCast())
 
     def open_capture():
         """Open a portal session and its pipeline; raise PortalError or GLib.Error on failure."""
@@ -249,12 +260,16 @@ def main():
         # waits at most one frame interval, like the Windows select-based pacing
         # Mutter's own API needs no restricted remote: the default PipeWire connection sees the node
         remote = f'fd={fd} ' if fd is not None else ''
+        # a virtual monitor is created at the goggles' size and rate, so the scaler passes it through.
+        # Mutter offers framerate=0/1 (pictures on damage only) with a max-framerate, which sets the
+        # monitor's refresh rate (60 Hz when left out); a fixed framerate fails to negotiate
+        size = f',width={WIDTH},height={HEIGHT},max-framerate={args.fps}/1' if args.source == 'virtual' else ''
         pipeline = Gst.parse_launch(
             f'pipewiresrc {remote}target-object={serial} always-copy=true '
             # unconstrained, pipewiresrc fixates the pixel aspect ratio to 1/2147483647 and
             # videoconvertscale then stretches the screen to 16:9 instead of adding borders.
             # (capssetter instead broke the PipeWire link: "target not found")
-            f'! video/x-raw,pixel-aspect-ratio=1/1 '
+            f'! video/x-raw,pixel-aspect-ratio=1/1{size} '
             f'! videoconvertscale add-borders=true method=bilinear n-threads=4 '
             f'! video/x-raw,format=NV12,width={WIDTH},height={HEIGHT},pixel-aspect-ratio=1/1 '
             f'! appsink name=sink max-buffers=1 drop=true sync=false emit-signals=false')
