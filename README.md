@@ -181,10 +181,33 @@ on a still screen. Encoding uses NVENC with the Windows settings, including the 
 To start and stop the stream from the application menu, install the launcher:
 
 ```bash
-sed "s|@ROOT@|$PWD|g" scripts/linux/goggles-bridge.desktop > ~/.local/share/applications/goggles-bridge.desktop
+for f in goggles-bridge goggles-bridge-games; do
+    sed "s|@ROOT@|$PWD|g" scripts/linux/$f.desktop > ~/.local/share/applications/$f.desktop
+done
 ```
 
 Selecting it starts the stream, and selecting it again stops it. Notifications show the status, and the full output goes to `work/logs/launcher.log`.
+### Direct capture of a goggles monitor (`--capture kms`, the launcher's default)
+
+The goggles get a monitor of their own: an empty HDMI output of the GPU, forced connected with a 1920x1080 at 100 Hz EDID. GNOME and games treat it as a plugged-in screen. `tools/linux/gb-kms-capture` takes each picture the GPU scans out on that output, imports it with EGL, and encodes it with NVENC through libavcodec with the same settings, without copying it to system memory or going through the desktop's screen sharing. On an RTX 4080 with GNOME 51, a 100 fps animation reached the encoder output 8 ms after it was shown, with 0.1 % repeated frames; capture and encoding took 1.8 ms per frame.
+
+Set it up once (NVIDIA driver with `nvidia-drm.modeset=1`):
+
+```bash
+sudo dnf install libdrm-devel ffmpeg-devel nv-codec-headers   # Fedora with RPM Fusion
+make -C tools/linux/gb-kms-capture
+sudo setcap cap_sys_admin+ep tools/linux/gb-kms-capture/gb-kms-fd   # only this small helper is privileged
+sudo tools/linux/goggles-output.sh on                              # HDMI-A-1 becomes "DJI Goggles"
+sudo install -m 755 tools/linux/goggles-output.sh /usr/local/sbin/goggles-output
+sudo install -m 644 tools/linux/goggles-output.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable goggles-output.service   # at every boot
+```
+
+Then set the new monitor to 1920x1080 at 100 Hz in Settings > Displays. The EDID goes in through the kernel's `edid_firmware` parameter, because Secure Boot's lockdown refuses the debugfs override. `--primary` (**Goggles Bridge (jeux)**) makes the goggles' monitor the primary one while streaming, so Proton games open on it, and restores the previous primary monitor afterwards. The mouse pointer isn't in the picture yet: the GPU shows it on a separate cursor plane.
+
+### Experimental virtual monitor
+
+`--source virtual` (experimental) adds a 1920x1080 virtual monitor for the goggles instead of recording the primary monitor, and `--primary` makes it the primary one so that Proton games open on it. GNOME 51 with an NVIDIA GPU delivered that monitor unreliably: a game reached the capture at about 55 fps, and some sessions lagged by several hundred milliseconds. The stream log reports new pictures per second every 5 seconds (`smoothness:` lines in `work/logs/*.encoder-*.log`).
 
 ## Run tests
 

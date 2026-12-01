@@ -29,3 +29,5 @@ Thumbs.db
 /build/
 /dist/
 /packaging/cache/
+tools/linux/gb-kms-capture/gb-kms-capture
+tools/linux/gb-kms-capture/gb-kms-fd

@@ -1,13 +1,17 @@
 [Desktop Entry]
 Type=Application
 Name=Goggles Bridge
-Comment=Envoyer l'écran dans les DJI Goggles 2 / Integra (relancer pour arrêter)
+Comment=Écran des DJI Goggles 2 / Integra (HDMI-1) vers les lunettes (relancer pour arrêter)
 Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh
 Icon=@ROOT@/goggles_bridge/app/ui/icon.svg
 Terminal=false
 Categories=Game;Simulation;
 Keywords=DJI;goggles;Integra;FPV;simulateur;
-Actions=window;choose-source;
+Actions=mirror;window;choose-source;
+
+[Desktop Action mirror]
+Name=Recopier l'écran principal (capture GNOME)
+Exec=@ROOT@/scripts/linux/goggles-bridge-toggle.sh --capture pipewire
 
 [Desktop Action window]
 Name=Partager une fenêtre (choix mémorisé)

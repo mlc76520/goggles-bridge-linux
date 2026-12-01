@@ -27,7 +27,7 @@ NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 # winget adds this folder to PATH, but terminals opened before the install miss it
 WINGET_LINKS = Path(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'WinGet', 'Links')
 CHOICES = dict(fps=(60, 75, 90, 100), bitrate_mbps=(8, 10, 12, 16, 20, 24, 30, 32, 40),
-               capture=('gfxcapture', 'ddagrab', 'avfoundation', 'screencapturekit', 'pipewire'), preset=('p1', 'p4'),
+               capture=('gfxcapture', 'ddagrab', 'avfoundation', 'screencapturekit', 'pipewire', 'kms'), preset=('p1', 'p4'),
                encoder=('nvenc', 'amf'),
                keyframe_seconds=(1, 3), h264_profile=('baseline', 'high'), usb_write_size=USB_WRITE_SIZES)
 # Goggles 2 displayed frames up to 49 KB, but keyframes of about 65 KB froze it or left it
@@ -40,7 +40,9 @@ MAX_AMF_VBV_BITS = 160_000
 AMF_QMIN = 29
 WINDOWS_CAPTURES = ('gfxcapture', 'ddagrab')
 # Linux: the ScreenCast portal and PipeWire, scaled by GStreamer, encoded by NVENC with the Windows settings
-LINUX_CAPTURES = ('pipewire',)
+LINUX_CAPTURES = ('pipewire', 'kms')
+# Linux direct capture: reads the goggles' KMS output on the GPU and encodes with NVENC (tools/linux)
+KMS_HELPER = Path(__file__).resolve().parents[1] / 'tools' / 'linux' / 'gb-kms-capture' / 'gb-kms-capture'
 # Largest tested average frame, 40 Mbps at 100 fps
 MAX_AVERAGE_FRAME_BYTES = 50_000
 # seconds without a picture before the encoder restarts
@@ -83,8 +85,13 @@ class BridgeSettings:
     # None detects the installed Windows encoder
     encoder: str | None = None
     # Linux: 'monitor' records the primary monitor through Mutter (GNOME, no dialog, reopens unattended);
-    # 'portal' uses the sharing dialog, to share a window
+    # 'portal' uses the sharing dialog, to share a window; 'virtual' adds a monitor for the goggles
     linux_source: str = 'monitor'
+    # Linux kms capture or virtual source: make the goggles' monitor GNOME's primary one while
+    # streaming, where Proton games open and go fullscreen
+    linux_primary: bool = False
+    # Linux kms capture: the KMS connector given to the goggles (tools/linux/goggles-output.sh)
+    linux_connector: str = 'HDMI-A-1'
 
     @property
     def windows(self):
@@ -134,6 +141,8 @@ class BridgeSettings:
             raise ValueError('Capture ceiling must be between output fps and 1000')
         if self.linux_source not in ('monitor', 'virtual', 'portal'):
             raise ValueError(f'Unsupported linux_source: {self.linux_source}')
+        if self.linux_primary and self.capture != 'kms' and self.linux_source != 'virtual':
+            raise ValueError('linux_primary needs the kms capture or the virtual source')
         if type(self.display_index) is not int or self.display_index < 0:
             raise ValueError('Display index must be a nonnegative integer')
 
@@ -151,6 +160,13 @@ def encoder_command(settings, frames=0):
     # More NVENC bitrate must not enlarge the previous 20 Mbps buffer budget
     vbv = min(min(bitrate, 20_000_000)*2//settings.fps, MAX_VBV_BITS) if settings.windows else bitrate*2//settings.fps
     period = settings.fps*settings.keyframe_seconds
+    if settings.capture == 'kms':
+        # the helper captures and encodes itself, with the same NVENC settings as the FFmpeg command below
+        return ([str(KMS_HELPER), '--connector', settings.linux_connector, '--fps', str(settings.fps),
+                 '--bitrate', str(bitrate), '--vbv', str(vbv), '--keyframe-seconds', str(settings.keyframe_seconds),
+                 '--profile', settings.h264_profile, '--preset', settings.preset,
+                 '--format', 'avi' if settings.low_latency else 'h264']
+                + (['--frames', str(frames)] if frames else []))
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv), '-bf', '0',
             '-g', str(period), '-level:v', '4.2' if settings.fps == 60 else '5.1',
             '-flush_packets', '1']
@@ -160,7 +176,9 @@ def encoder_command(settings, frames=0):
         # -nostdin only stops FFmpeg reading keys, the pipe input still works
         wrapper = [sys.executable, str(Path(__file__).with_name('linux_capture.py')), '--fps', str(settings.fps),
                    '--source', settings.linux_source]
-        command = wrapper + ([] if settings.show_cursor else ['--hide-cursor']) + ['--'] + command
+        # the one-frame setup check leaves the primary monitor alone
+        primary = ['--primary'] if settings.linux_primary and not frames else []
+        command = wrapper + primary + ([] if settings.show_cursor else ['--hide-cursor']) + ['--'] + command
         command += ['-f', 'rawvideo', '-pix_fmt', 'nv12', '-video_size', f'{WIDTH}x{HEIGHT}',
                     '-framerate', str(settings.fps), '-i', 'pipe:0']
     if settings.capture == 'avfoundation':
@@ -254,6 +272,9 @@ def check_encoder(settings, run=subprocess.run):
     details = '\n  '.join(result.stderr.strip().splitlines()[-3:])
     if settings.capture == 'screencapturekit':
         return f'Screen capture test failed.\n  {details}'
+    if settings.capture == 'kms':
+        return (f'Direct capture of {settings.linux_connector} failed. Turn the goggles\' output on with '
+                f'"sudo tools/linux/goggles-output.sh on" and set it to 1920x1080 at 100 Hz.\n  {details}')
     if settings.capture in LINUX_CAPTURES:
         if 'linux_capture:' in result.stderr and 'h264_nvenc' not in result.stderr:
             return f'Screen sharing through the desktop portal failed.\n  {details}'

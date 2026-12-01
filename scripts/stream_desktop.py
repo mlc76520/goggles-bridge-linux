@@ -75,7 +75,7 @@ def main():
                         help='Video bitrate (Windows default: 24 at 60 fps, 30 at 75 fps, otherwise 32; macOS: 20 Mbps)')
     parser.add_argument('--aq', dest='adaptive_quant', action='store_true',
                         help='Turn on adaptive quantization (Windows only)')
-    parser.add_argument('--capture', choices=(('screencapturekit', 'avfoundation') if MAC else ('pipewire',) if LINUX
+    parser.add_argument('--capture', choices=(('screencapturekit', 'avfoundation') if MAC else ('pipewire', 'kms') if LINUX
                                               else ('gfxcapture', 'ddagrab')),
                         default=MAC_CAPTURE if MAC else 'pipewire' if LINUX else BridgeSettings.capture,
                         help='Windows: Graphics Capture with GPU scaling, or Desktop Duplication with CPU scaling '
@@ -104,9 +104,14 @@ def main():
     parser.add_argument('--stop-file', type=Path, help='Stop if this file is created')
     parser.add_argument('--source', dest='linux_source', choices=('monitor', 'virtual', 'portal'), default='monitor',
                         help='Linux: monitor records the primary monitor through GNOME with no dialog, and '
-                             'comes back by itself if a game ends the screencast; virtual adds a 1080p '
-                             'virtual monitor at the goggles\' frame rate to GNOME for as long as the stream '
-                             'runs; portal shows the sharing dialog, to share a window (default: %(default)s)')
+                             'comes back by itself if a game ends the screencast; portal shows the sharing '
+                             'dialog, to share a window; virtual (experimental: GNOME delivered games at about '
+                             '55 fps) adds a 1080p virtual monitor for the goggles (default: %(default)s)')
+    parser.add_argument('--connector', dest='linux_connector', default=BridgeSettings.linux_connector,
+                        help='Linux, with --capture kms: the KMS output given to the goggles (default: %(default)s)')
+    parser.add_argument('--primary', dest='linux_primary', action='store_true',
+                        help='Linux, with --capture kms (or --source virtual): make the goggles\' monitor '
+                             'the primary one while streaming, so games open on it')
     parser.add_argument('--choose-source', action='store_true',
                         help='Linux: use the sharing dialog and forget the saved choice (implies --source portal)')
     parser.add_argument('--log', type=Path, help='Path for a new JSON Lines log (default: a unique file in work/logs)')
@@ -133,7 +138,12 @@ def main():
     dll = find_dll(args.dll)
     if not MAC and not LINUX and not dll.is_file():
         parser.error(SETUP_HINTS['dll'] if dll == DEFAULT_DLL else f'--dll file not found: {dll}')
-    if args.capture != 'screencapturekit' and (args.ffmpeg is None or not args.ffmpeg.is_file()):
+    if args.capture == 'kms':
+        from goggles_bridge.engine import KMS_HELPER
+        if not KMS_HELPER.is_file() or not KMS_HELPER.with_name('gb-kms-fd').is_file():
+            parser.error(f'Build the direct capture helper: make -C {KMS_HELPER.parent}, then '
+                         f'sudo setcap cap_sys_admin+ep {KMS_HELPER.with_name("gb-kms-fd")}')
+    elif args.capture != 'screencapturekit' and (args.ffmpeg is None or not args.ffmpeg.is_file()):
         parser.error(SETUP_HINTS['ffmpeg'] if args.ffmpeg is None else f'--ffmpeg file not found: {args.ffmpeg}')
     if LINUX and args.choose_source:
         from goggles_bridge.linux_capture import TOKEN_FILE
@@ -172,11 +182,22 @@ def main():
         engine = BridgeEngine(settings, log_path, on_event=report, stop_event=stop,
             stop_file=args.stop_file, duration=args.seconds, reconnect=not args.no_reconnect)
         previous_handler = signal.signal(signal.SIGINT, lambda *_: stop.set())
+        restore_primary = None
+        if settings.capture == 'kms' and settings.linux_primary:
+            # Proton games open on the primary monitor and go back to it when they go fullscreen
+            from gi.repository import Gio
+            from goggles_bridge import linux_capture
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            previous = linux_capture.primary_connector(bus)
+            linux_capture.make_primary(bus, linux_capture.mutter_connector(bus, settings.linux_connector))
+            restore_primary = lambda: previous and linux_capture.make_primary(bus, previous)
         print(f'Log: {log_path}\nPower the goggles and open More > DJI Virtual Flight.', flush=True)
         try:
             engine.run()
         finally:
             signal.signal(signal.SIGINT, previous_handler)
+            if restore_primary:
+                restore_primary()
     except (Exception, KeyboardInterrupt) as exc:
         print(f'Bridge stopped: {exc}', file=sys.stderr)
         return 1

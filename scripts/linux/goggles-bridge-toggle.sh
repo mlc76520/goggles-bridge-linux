@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start the stream to the goggles, or stop it if it is already running.
 # Status goes to desktop notifications, the full output to work/logs/launcher.log.
-# Usage: goggles-bridge-toggle.sh [stream_desktop.py options] (default: --source virtual)
+# Usage: goggles-bridge-toggle.sh [stream_desktop.py options] (default: --capture kms, the goggles' own output)
 set -u
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 PY="$ROOT/.venv/bin/python"
@@ -32,11 +32,11 @@ if ! flock -n 9; then
     exit 0
 fi
 
-# default to the goggles' own virtual monitor; GNOME Shell may keep running a cached .desktop
-# entry with no arguments, so the default lives here rather than in the shortcut
+# default to the direct capture of the goggles' monitor; the default lives here because GNOME Shell
+# may keep running a cached .desktop entry
 case " $* " in
-    *" --source "*|*" --source="*|*" --choose-source "*) ;;
-    *) set -- --source virtual "$@" ;;
+    *" --capture "*|*" --source "*|*" --choose-source "*) ;;
+    *) set -- --capture kms "$@" ;;
 esac
 
 mkdir -p "$(dirname "$LOG")"
@@ -52,7 +52,7 @@ systemd-inhibit --what=idle:sleep --who="Goggles Bridge" --why="Flux vers les lu
             "Checking screen capture"*) notify "Vérification de la capture… (choix de l'écran au premier lancement)" ;;
             "Power the goggles"*) notify "Allume les lunettes et ouvre More > DJI Virtual Flight." ;;
             "Found "*) notify "${line#Found }" ;;
-            "Streaming "*) case " $* " in *" virtual "*) notify "Flux en cours sur l'écran virtuel (à droite). Relancer le raccourci pour arrêter." ;; *) notify "Flux en cours. Relancer le raccourci pour arrêter." ;; esac ;;
+            "Streaming "*) notify "Flux en cours. Relancer le raccourci pour arrêter." ;;
             "Waiting / reconnecting"*) notify "En attente des lunettes (Virtual Flight ouvert ?)" ;;
             "Skipped "*) notify "Image trop grosse écartée : baisser le débit si ça se répète." ;;
             "Stopped") notify "Flux arrêté." ;;
