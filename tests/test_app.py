@@ -56,6 +56,18 @@ class AppTests(unittest.TestCase):
             threading.Event().wait(.01)
         self.fail(f"phase stayed {app.snapshot()['phase']}, expected {phase}")
 
+    def test_ffmpeg_override_with_bundled_windows_encoder(self):
+        install = Path(self.folder.name)
+        bundled = install/'ffmpeg'/'ffmpeg.exe'
+        bundled.parent.mkdir()
+        bundled.touch()
+        with mock.patch.object(backend, 'WINDOWS', True), mock.patch.object(sys, 'executable', str(install/'app.exe')):
+            with mock.patch.dict(backend.os.environ, GOGGLES_FFMPEG=''):
+                self.assertEqual(backend.find_ffmpeg(), bundled)
+            legacy = install/'8.1'/'ffmpeg.exe'
+            with mock.patch.dict(backend.os.environ, GOGGLES_FFMPEG=str(legacy)):
+                self.assertEqual(backend.find_ffmpeg(), legacy)
+
     def test_stream_events_become_window_state(self):
         events = (dict(event='connected', attempt=1),
                   dict(event='ready', model='DJI Goggles 2', identity='E3T ZV900 AC Dec 24 2024|12:34:04'),
@@ -212,7 +224,12 @@ class AppTests(unittest.TestCase):
                 self.assertEqual(app.start(), dict(ok=False))
                 return download(update, folder)
             with mock.patch.object(updates, 'download', while_downloading):
-                self.assertEqual(app.install_update(), dict(ok=True))
+                if backend.MAC:
+                    with self.assertRaises(SystemExit) as exited:
+                        app.install_update()
+                    self.assertEqual(exited.exception.code, 0)
+                else:
+                    self.assertEqual(app.install_update(), dict(ok=True))
             path = Path(self.folder.name)/'updates'/f'GogglesBridge{updates.ASSET}'
             if backend.MAC:
                 self.assertEqual(started[0][4], str(path))

@@ -53,9 +53,9 @@ def data_dir():
 
 
 def find_ffmpeg():
-    """Return the FFmpeg shipped beside a packaged app, else GOGGLES_FFMPEG, else the one on PATH."""
+    """Use GOGGLES_FFMPEG when set, then the bundled executable, then PATH."""
     bundled = Path(sys.executable).parent/'ffmpeg'/('ffmpeg.exe' if WINDOWS else 'ffmpeg')
-    found = bundled if bundled.is_file() else os.environ.get('GOGGLES_FFMPEG') or find_program('ffmpeg')
+    found = os.environ.get('GOGGLES_FFMPEG') or (bundled if bundled.is_file() else find_program('ffmpeg'))
     return Path(found) if found else None
 
 
@@ -364,6 +364,9 @@ class Desktop:
             self._updating = False
             return dict(error="Couldn't install the update")
         self._quit()
+        if MAC:
+            # End the pywebview worker before it waits for a JavaScript reply from the closing window
+            raise SystemExit(0)
         return dict(ok=True)
 
     def open_link(self, name):

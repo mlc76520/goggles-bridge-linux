@@ -406,11 +406,19 @@ class EngineTests(unittest.TestCase):
             return fake
         settings = self.settings()
         self.assertIsNone(check_encoder(settings, run('', 0)))
-        self.assertEqual(calls[0][:-5], encoder_command(settings)[:-3])
+        stream = encoder_command(settings)
+        self.assertEqual(stream[stream.index('-loglevel')+1], 'info')
+        stream[stream.index('-loglevel')+1] = 'error'
+        self.assertEqual(calls[0][:-5], stream[:-3])
         self.assertEqual(calls[0][-5:], ['-frames:v', '1', '-f', 'null', '-'])
         self.assertIn('--capture ddagrab', check_encoder(settings, run('Error opening input files: Filter not found')))
         self.assertIn('NVIDIA encoder', check_encoder(settings, run('Error opening output files: Encoder not found')))
         self.assertIn('OpenEncodeSessionEx failed', check_encoder(settings, run('a\nb\nOpenEncodeSessionEx failed')))
+        stderr = ('Driver does not support the required nvenc API version\n'
+                  'Error while opening encoder\nNo packets received\nConversion failed!')
+        problem = check_encoder(settings, run(stderr))
+        self.assertIn('FFmpeg 8.1', problem.splitlines()[0])
+        self.assertIn(stderr.splitlines()[0], problem)
 
     def test_amf_encoder_contract_and_detection(self):
         command = encoder_command(self.settings(encoder='amf', capture='gfxcapture', preset='p1',

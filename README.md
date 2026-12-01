@@ -61,6 +61,16 @@ To stream from Windows without installing Python or FFmpeg, use the Goggles Brid
 
 The app requires 64-bit Windows 10 or 11, an NVIDIA or AMD GPU, and the Microsoft Edge WebView2 Runtime, which Windows 11 includes.
 
+If FFmpeg says your NVIDIA driver is too old, install the newest driver available for your GPU and retry. GTX 1060 and 1080 users whose drivers couldn't run the bundled FFmpeg reported success with `ffmpeg-8.1-full_build.zip` from [Gyan's FFmpeg 8.1 release](https://github.com/GyanD/codexffmpeg/releases/tag/8.1).
+
+Extract the ZIP and use its `bin\ffmpeg.exe`:
+
+- **App 0.3.0:** Quit Goggles Bridge, replace `ffmpeg\ffmpeg.exe` in the app's installation folder with the extracted executable, and reopen the app.
+- **App built from this source:** In Windows **Environment Variables**, set the user variable `GOGGLES_FFMPEG` to the full path to the extracted executable and restart the app.
+- **Command line:** Pass the full path to the extracted executable with `--ffmpeg`.
+
+For an optional separate desktop on Windows, install [Virtual Display Driver (VDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver/releases) and follow [Virtual display setup](docs/VIRTUAL-DISPLAY.md).
+
 On a Mac with Apple silicon and macOS 12.3 or later, download `GogglesBridge-VERSION.dmg` from [Releases](https://github.com/Ammaar-Alam/goggles-bridge/releases), and then drag Goggles Bridge to Applications. The setup guide asks for screen recording permission. Connect the goggles with a USB-A-to-USB-C cable.
 
 ![The Goggles Bridge window on a Mac, asking for screen recording permission. The numbers are simulated.](docs/images/app-window-mac.png)

@@ -173,7 +173,8 @@ def encoder_command(settings, frames=0):
     rate = ['-b:v', str(bitrate), '-maxrate', str(bitrate), '-bufsize', str(vbv), '-bf', '0',
             '-g', str(period), '-level:v', '4.2' if settings.fps == 60 else '5.1',
             '-flush_packets', '1']
-    command = [str(Path(settings.ffmpeg).resolve()), '-hide_banner', '-nostdin', '-loglevel', 'info']
+    command = [str(Path(settings.ffmpeg).resolve()), '-hide_banner', '-nostdin', '-loglevel',
+               'error' if frames and settings.windows else 'info']
     if settings.capture == 'pipewire':
         # the helper owns the portal session and writes scaled NV12 frames to FFmpeg's stdin;
         # -nostdin only stops FFmpeg reading keys, the pipe input still works
@@ -272,7 +273,8 @@ def check_encoder(settings, run=subprocess.run):
         return f'No frame was captured within {timeout} seconds'
     if result.returncode == 0:
         return None
-    details = '\n  '.join(result.stderr.strip().splitlines()[-3:])
+    lines = result.stderr.strip().splitlines()
+    details = '\n  '.join(lines[:8] if settings.windows else lines[-3:])
     if settings.capture == 'screencapturekit':
         return f'Screen capture test failed.\n  {details}'
     if settings.capture == 'kms':
@@ -295,6 +297,9 @@ def check_encoder(settings, run=subprocess.run):
     vendor = 'AMD AMF' if settings.encoder == 'amf' else 'NVIDIA'
     if 'Encoder not found' in result.stderr:
         return f'This FFmpeg build has no {vendor} encoder. Install it with "winget install Gyan.FFmpeg"'
+    if settings.encoder == 'nvenc' and 'Driver does not support the required nvenc API version' in result.stderr:
+        return ('Update your NVIDIA driver. For GTX 10-series cards, try FFmpeg 8.1 if the latest driver still fails.'
+                f'\n  {details}')
     return f'FFmpeg test encode failed. Check the {vendor} driver and --display index.\n  {details}'
 
 
